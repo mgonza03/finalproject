@@ -1,0 +1,108 @@
+---
+title: "assignment4-surv727"
+output: html_document
+---
+
+---
+title: "assignment4"
+output: html_document
+---
+
+```{r}
+library(dbplyr)
+library(dplyr)
+project <- "assignment4"
+
+bq_auth(email = "MauroAGonzalez03@gmail.com")
+
+con <- dbConnect(
+bigrquery::bigquery(),
+project = "bigquery-public-data",
+dataset = "chicago_crime",
+billing = "assignment4-477219",
+use_legacy_sql = FALSE
+)
+con
+
+```
+
+
+```{r}
+dbListTables(con)
+
+
+```
+
+```{sql connection = con}
+SELECT count(primary_type) AS primary_count, count(*) AS overall_count 
+FROM crime
+WHERE year = 2016
+LIMIT 10;
+
+```
+
+```{sql connection = con}
+SELECT primary_type, count(*) as count_of_items
+FROM crime
+WHERE year = 2016
+GROUP BY primary_type
+ORDER BY count_of_items DESC;
+
+```
+
+```{sql connection = con}
+SELECT EXTRACT(HOUR FROM date) as hour, count(*) as arrests
+FROM crime
+WHERE year = 2016
+GROUP BY hour
+ORDER BY arrests DESC
+
+```
+
+```{sql connection = con}
+SELECT year, count(*) as arrests
+FROM crime
+where primary_type = "HOMICIDE"
+GROUP BY year
+ORDER BY arrests DESC;
+
+```
+
+```{sql connection = con}
+SELECT district, year, count(*) as arrests
+FROM crime
+where year = 2015 or year = 2016
+GROUP BY year, district
+ORDER BY arrests DESC;
+
+```
+
+```{sql connection = con}
+SELECT primary_type, count(*) as arrests
+FROM crime
+where year = 2016 
+  AND district = 11
+GROUP BY primary_type
+ORDER BY arrests DESC; 
+```
+
+```{r}
+crime <- tbl(con, 'crime')
+
+crime %>% 
+  filter(year == 2016 & district == 11) %>%
+  group_by(primary_type) %>%
+  summarize(count = n()) %>% 
+  arrange(desc(count))
+```
+
+```{r}
+district11 <- crime %>% 
+  filter(district == 11) %>%
+  group_by(year, primary_type) %>%
+  summarize(count = n()) %>% 
+  arrange(desc(count))
+
+district11
+
+```
