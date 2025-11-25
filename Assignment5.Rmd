@@ -1,0 +1,213 @@
+---
+title: "Assignment5"
+author: "Mauro Gonzalez"
+date: "2025-11-23"
+output: pdf_document
+---
+
+**Set Up**
+
+```{r}
+knitr::opts_chunk$set(echo = TRUE)
+
+library(censusapi)
+library(tidyverse)
+library(magrittr)
+library(factoextra)
+library(maps)
+library(stringr)
+library(dplyr)
+
+```
+
+```{r}
+cs_key = "24e8e90030ed9c7cb6a6c42e9382f2c3ecc7f767"
+
+acs_il_c <- getCensus(name = "acs/acs5",
+vintage = 2016,
+vars = c("NAME",
+"B01003_001E",
+"B19013_001E",
+"B19301_001E"),
+region = "county:*",
+regionin = "state:17",
+key = cs_key) %>%
+rename(pop = B01003_001E,
+hh_income = B19013_001E,
+income = B19301_001E)
+head(acs_il_c)
+
+il_map <- map_data("county", region = "illinois")
+head(il_map)
+
+```
+
+**Joining ACS with Map Data**
+
+```{r}
+target.word <- "County"
+pattern <- paste0("(.*?)", target.word)
+
+acs_il_c$subregion <- str_extract(acs_il_c$NAME, pattern)
+acs_il_c$subregion <- sub(target.word, "", acs_il_c$subregion)
+acs_il_c$subregion <- tolower(acs_il_c$subregion)
+acs_il_c$subregion <- gsub("[[:punct:]]", "", acs_il_c$subregion)
+acs_il_c$subregion <- trimws(acs_il_c$subregion)
+
+string <- c("dupage", "dekalb", "lasalle")
+
+acs_il_c$subregion <- acs_il_c$subregion %>%
+  str_replace_all("dupage", "du page") %>%
+  str_replace_all("dekalb", "de kalb") %>%
+  str_replace_all("lasalle", "la salle")
+
+
+acs_map <- full_join(acs_il_c, il_map, by='subregion')
+```
+
+```{r}
+knitr::opts_chunk$set(echo = TRUE)
+
+ggplot(acs_map) +
+geom_polygon(aes(x = long,
+y = lat,
+group = group,
+fill = income))
+
+```
+
+**Hierarchical Clustering Dendogram**
+
+```{r}
+knitr::opts_chunk$set(echo = TRUE)
+
+cluster.acs <- acs_il_c %>%
+  select(subregion, pop, hh_income, income)
+
+dist_matrix <- dist(cluster.acs, method = "euclidean")
+hclust_result <- hclust(dist_matrix, method = "complete")
+
+plot(hclust_result, main = "Hierarchical Clustering Dendrogram")
+
+cut <- cutree(hclust_result, k = 5)
+
+rect.hclust(hclust_result, k = 5, border = "red")
+```
+
+**Hierarchical Clustering Map**
+
+```{r}
+cluster.acs$cluster <- cut
+
+name.cluster <- cluster.acs %>%
+  select(subregion, cluster)
+
+cluster.map <- full_join(acs_map, name.cluster, by='subregion')
+```
+
+```{r}
+knitr::opts_chunk$set(echo = TRUE)
+
+ggplot(cluster.map) +
+geom_polygon(aes(x = long,
+y = lat,
+group = group,
+fill = cluster))
+```
+
+**Census Tracts**
+
+```{r}
+acs_il_t <- getCensus(
+  name = "acs/acs5",
+  vintage = 2016,
+  vars = c("NAME", "B01003_001E", "B19013_001E", "B19301_001E"),
+  region = "tract:*",
+  regionin = "state:17",
+  key = cs_key
+) %>%
+  mutate(across(everything(), ~ ifelse(. == -666666666, NA, .))) %>%
+  rename(
+    pop = B01003_001E,
+    hh_income = B19013_001E,
+    income = B19301_001E
+  )
+
+head(acs_il_t)
+```
+
+```{r}
+
+tract.cluster <- acs_il_t %>%
+  select(county, pop, hh_income, income)
+
+tract.cluster <- na.omit(tract.cluster)
+
+dist_matrix2 <- dist(tract.cluster, method = "euclidean")
+hclust_result2 <- hclust(dist_matrix2, method = "complete")
+```
+
+**Elbow Method**
+
+```{r}
+knitr::opts_chunk$set(echo = TRUE)
+
+fviz_nbclust(
+  na.omit(tract.cluster),
+  kmeans,
+  method = "wss",
+  k.max = 20
+)
+```
+
+**Cluster Means**
+
+```{r}
+knitr::opts_chunk$set(echo = TRUE)
+
+km_2 <- kmeans(
+  na.omit(tract.cluster),
+  4,
+  nstart=20
+)
+
+print(km_2$centers)
+```
+
+
+**Most Common County (Census ID Number)**
+
+```{r}
+tract.cluster$cluster <- as.factor(km_2$cluster)
+
+grouped_data <- tract.cluster %>%
+  group_by(cluster) %>%
+  summarize(most_frequent_county = names(which.max(table(county))))
+
+print(grouped_data)
+
+```
+
+**Automated K Means Clustering**
+
+```{r}
+knitr::opts_chunk$set(echo = TRUE)
+
+acs_il_t <- na.omit(acs_il_t)
+
+kmean.func <- function(K) {
+    data_numeric <- acs_il_t |> dplyr::select(where(is.numeric))
+    km <- kmeans(data_numeric, centers = K, nstart = 25, iter.max = 100)
+    return(km$cluster)
+}
+
+cluster.list <- lapply(2:10, kmean.func)
+
+cluster.df <- as.data.frame(cluster.list)
+names(cluster.df) <- paste0("kmean.func", 2:10)
+
+
+acs.clustered <- cbind(acs_il_t, cluster.df)
+
+head(acs.clustered)
+```
